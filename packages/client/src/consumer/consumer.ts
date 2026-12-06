@@ -670,9 +670,11 @@ export class Consumer extends EventEmitter<ConsumerEvents> {
 		// `pending` before its handler is invoked, so the handler's own pause() or nextOffset() treats it as
 		// delivered. Batches voided since they were drained are dropped: their partition was revoked, sought,
 		// or paused (the pause rewound the partition to them, so they are fetched again once it is resumed).
+		// A stopped run admits nothing more, also when a handler admitted in this loop called stop(): a handler
+		// invoked with an aborted signal could return at once, and returning marks its whole batch.
 		const admitPending = (): void => {
 			for (let index = 0; index < pending.length;) {
-				if (active.size >= maxConcurrency || partitionProvider.hasPendingRebalance()) return
+				if (signal.aborted || active.size >= maxConcurrency || partitionProvider.hasPendingRebalance()) return
 				const batch = pending[index]!
 				const key = tpKey(batch.topic, batch.partition)
 				if (active.has(key)) {
@@ -893,8 +895,10 @@ export class Consumer extends EventEmitter<ConsumerEvents> {
 					handler(messages as Message<MsgOf<S>, KeyOf<S>>[], batchCtx)
 				)
 
-				// A handler of a stopped run may have returned early: only what it resolved itself is marked.
-				if (!ctx.signal.aborted) resolveOffset(lastRecord.offset)
+				// Returning normally means the whole batch was processed, also when the run was stopped meanwhile
+				// (a handler finishing its batch during shutdown must not have it redelivered). A handler that stops
+				// early resolves what it finished and throws: nothing more of its batch is marked then.
+				resolveOffset(lastRecord.offset)
 			},
 			opts.autoCommitIntervalMs ?? DEFAULT_RUN_BATCH_OPTIONS.autoCommitIntervalMs,
 			opts.autoCommit !== false

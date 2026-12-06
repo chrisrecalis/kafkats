@@ -174,28 +174,54 @@ describe('Consumer.commit() and committed()', () => {
 })
 
 describe('runBatch marking on return', () => {
-	it('marks nothing of a batch whose handler returns after the run was stopped', async () => {
+	it('marks the whole batch of a handler that finishes it after the run was stopped', async () => {
 		const broker = fakeBroker()
 		broker.produce(0, 3)
 		const consumer = groupConsumer(broker)
+		let aborted = false
 
 		await consumer.runBatch(TOPIC, async (_messages, ctx) => {
+			// A SIGTERM lands mid-batch; the handler still finishes its batch, as shutdown handlers do.
 			consumer.stop()
-			// Returns early, as a handler that checks its signal between records does.
-			if (ctx.signal.aborted) return
+			aborted = ctx.signal.aborted
+			await new Promise(resolve => setTimeout(resolve, 10))
 		})
 
-		expect(broker.commits).toEqual([])
+		expect(aborted).toBe(true)
+		expect(broker.commits).toEqual([{ generationId: 1, partition: 0, offset: 3n, metadata: null }])
 	})
 
-	it('commits what the handler resolved itself before the run was stopped', async () => {
+	it('starts no batch after the run was stopped, so none is marked without being processed', async () => {
+		const broker = fakeBroker()
+		broker.produce(0, 3)
+		broker.produce(1, 3)
+		const consumer = groupConsumer(broker)
+		const started: number[] = []
+
+		await consumer.runBatch(
+			TOPIC,
+			async (_messages, ctx) => {
+				started.push(ctx.partition)
+				// The first handler stops the run synchronously, while the other partition's batch is pending.
+				if (started.length === 1) consumer.stop()
+			},
+			{ partitionConcurrency: 2 }
+		)
+
+		expect(started).toHaveLength(1)
+		expect(broker.commits).toEqual([{ generationId: 1, partition: started[0], offset: 3n, metadata: null }])
+	})
+
+	it('commits only what a handler resolved before it stopped early by throwing', async () => {
 		const broker = fakeBroker()
 		broker.produce(0, 3)
 		const consumer = groupConsumer(broker)
 
+		// The stopped run still resolves.
 		await consumer.runBatch(TOPIC, async (messages, ctx) => {
 			ctx.resolveOffset(messages[0]!.offset)
 			consumer.stop()
+			ctx.signal.throwIfAborted()
 		})
 
 		expect(broker.commits).toEqual([{ generationId: 1, partition: 0, offset: 1n, metadata: null }])

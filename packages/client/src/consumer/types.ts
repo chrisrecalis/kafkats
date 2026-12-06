@@ -178,8 +178,10 @@ export interface BatchContext extends ConsumeContext {
 	 * can be committed before the handler returns. A handler that works through a large batch
 	 * calls this as it goes; otherwise nothing of the batch is committed until it has finished.
 	 *
-	 * A handler that returns normally has its whole batch marked, unless the run was stopped meanwhile
-	 * (`signal` aborted): it may have returned early, so only what it resolved itself is marked.
+	 * A handler that returns normally has its whole batch marked, also when the run was stopped meanwhile
+	 * (`signal` aborted). A handler that stops early on `signal` resolves what it finished and throws
+	 * (e.g. `ctx.signal.throwIfAborted()`), so that only what it resolved is marked (after `stop()` the run
+	 * still resolves, and the failure emits no `error` event). No new batch starts once the run was stopped.
 	 */
 	resolveOffset(offset: bigint): void
 }

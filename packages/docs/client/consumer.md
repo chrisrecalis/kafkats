@@ -80,6 +80,12 @@ await consumer.runBatch('events', async (messages, ctx) => {
 })
 ```
 
+A handler that returns normally has its whole batch marked, also when `stop()` was called while it ran, so a batch
+finished during shutdown is committed by the final commit rather than redelivered (that commit is best effort: after a
+lost session or a failed commit the batch is delivered again). No new batch starts once `stop()` was called. To stop
+early instead, resolve what is finished and throw (for example `ctx.signal.throwIfAborted()`): only the resolved records
+are marked. After `stop()`, a handler's failure leaves the run resolved and emits no `error` event.
+
 ### Async Iterator Mode (stream)
 
 Consume messages via `for await ... of`:

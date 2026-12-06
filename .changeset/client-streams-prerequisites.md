@@ -20,7 +20,7 @@
 - `autoOffsetReset` accepts a function choosing the policy per partition. Resets emit `offsetReset`. Under `'none'`, a partition without a committed offset fails the run with `NoOffsetForPartitionError`, and a position out of range pauses the partition and emits `offsetOutOfRange` instead of ending the run; with no `offsetOutOfRange` listener the run still fails, with `OffsetOutOfRangeError`.
 - `pause()` and `seek()` withhold records already fetched: once they return, no record of the partition from before is delivered (except to a handler of it that is already running).
 - `'latest'` resolves to the last stable offset under `read_committed`.
-- Partitions lost with the session are no longer reported as revoked as well. `runBatch` no longer marks the whole batch of a handler that returns after the run was stopped. A record consumed while an automatic commit was in flight is committed by the next one instead of being dropped from the pending offsets.
+- Partitions lost with the session are no longer reported as revoked as well. A record consumed while an automatic commit was in flight is committed by the next one instead of being dropped from the pending offsets.
 
 **Producer**
 
