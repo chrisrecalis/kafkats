@@ -219,7 +219,10 @@ const CLIENT_API_VERSIONS: Partial<Record<ApiKey, { min: number; max: number }>>
 	[ApiKey.OffsetFetch]: OFFSET_FETCH_VERSIONS,
 	[ApiKey.CreateTopics]: CREATE_TOPICS_VERSIONS,
 	[ApiKey.InitProducerId]: INIT_PRODUCER_ID_VERSIONS,
-	[ApiKey.AddPartitionsToTxn]: ADD_PARTITIONS_TO_TXN_VERSIONS,
+	// v4+ is for brokers ("Versions 3 and below will be exclusively used by clients"): a Kafka 4.0+ coordinator takes
+	// it as a client of transaction version 2 and answers UNSUPPORTED_VERSION at transaction.version 0, and it needs
+	// CLUSTER_ACTION. The codec still encodes v4; the client stops at v3, like the Java client.
+	[ApiKey.AddPartitionsToTxn]: { min: ADD_PARTITIONS_TO_TXN_VERSIONS.min, max: 3 },
 	[ApiKey.AddOffsetsToTxn]: ADD_OFFSETS_TO_TXN_VERSIONS,
 	[ApiKey.EndTxn]: END_TXN_VERSIONS,
 	[ApiKey.TxnOffsetCommit]: TXN_OFFSET_COMMIT_VERSIONS,
