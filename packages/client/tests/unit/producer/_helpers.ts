@@ -65,6 +65,7 @@ export function createTransactionalMocks(topic = 'test-topic', options: { partit
 	})
 	txnCoordinator.addPartitionsToTxn.mockResolvedValue({
 		throttleTimeMs: 0,
+		errorCode: ErrorCode.None,
 		results: [{ name: topic, resultsByPartition: [{ partitionIndex: 0, errorCode: ErrorCode.None }] }],
 	})
 	txnCoordinator.addOffsetsToTxn.mockResolvedValue({ throttleTimeMs: 0, errorCode: ErrorCode.None })
@@ -244,6 +245,7 @@ export function modelTransactions({ txnCoordinator, leader }: Pick<Transactional
 		const errorCode = record(`AddPartitionsToTxn(${producerEpoch})`, add(producerId, producerEpoch))
 		return {
 			throttleTimeMs: 0,
+			errorCode: ErrorCode.None,
 			results: topics.map(({ name, partitions }) => ({
 				name,
 				resultsByPartition: partitions.map(partitionIndex => ({ partitionIndex, errorCode })),

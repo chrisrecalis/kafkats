@@ -990,12 +990,10 @@ describe('Producer.beginTransaction()', () => {
 					await new Promise<void>(resolve => (release = resolve))
 					return lookup(...args)
 				})
-				const errorCode = ErrorCode.CoordinatorLoadInProgress
-				// Answers either request: AddOffsetsToTxn reads the top-level error, AddPartitionsToTxn the partition's.
 				return {
 					throttleTimeMs: 0,
-					errorCode,
-					results: [{ name: TOPIC, resultsByPartition: [{ partitionIndex: 1, errorCode }] }],
+					errorCode: ErrorCode.CoordinatorLoadInProgress,
+					results: [],
 				}
 			})
 			const retried = caught(send(tx))

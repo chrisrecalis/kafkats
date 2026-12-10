@@ -29,6 +29,7 @@ describe('Producer transaction safety', () => {
 		})
 		txnCoordinator.addPartitionsToTxn.mockResolvedValue({
 			throttleTimeMs: 0,
+			errorCode: ErrorCode.None,
 			results: [{ name: TOPIC, resultsByPartition: [{ partitionIndex: 0, errorCode: ErrorCode.None }] }],
 		})
 		txnCoordinator.endTxn.mockResolvedValue({

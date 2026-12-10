@@ -63,12 +63,18 @@ async function startKafka(transactionVersion: TransactionVersion): Promise<Kafka
 				throw new Error(`Failed to downgrade transaction.version: ${downgrade.output}`)
 			}
 		}
-		const described = await container.exec([...features, 'describe'])
+		// The controller finalizes the level; wait until the broker serves it before any transaction starts.
 		const finalized = new RegExp(
 			`Feature: transaction\\.version\\s.*FinalizedVersionLevel: ${transactionVersion}\\s`
 		)
-		if (!finalized.test(described.output)) {
-			throw new Error(`transaction.version is not finalized at ${transactionVersion}:\n${described.output}`)
+		const deadline = Date.now() + 30_000
+		for (;;) {
+			const described = await container.exec([...features, 'describe'])
+			if (finalized.test(described.output)) break
+			if (Date.now() > deadline) {
+				throw new Error(`transaction.version is not finalized at ${transactionVersion}:\n${described.output}`)
+			}
+			await new Promise(resolve => setTimeout(resolve, 500))
 		}
 	} catch (error) {
 		await container.stop()
@@ -123,11 +129,6 @@ describe.concurrent.each([0, 2] as const)('EOS (integration) - Kafka 4.0 with tr
 			const testTopic = topic<string>(topicName, { value: codec.string() })
 			await client.createTopics([{ name: topicName, numPartitions: 1, replicationFactor: 1 }])
 
-			// The broker offers up to v5; the client stops at v3, the last version for clients.
-			const broker = await client.cluster.getAnyBroker()
-			expect(broker.getApiVersions().get(ApiKey.AddPartitionsToTxn)?.max).toBeGreaterThanOrEqual(4)
-			expect(broker.getApiVersion(ApiKey.AddPartitionsToTxn)).toBe(3)
-
 			const producer = client.producer({
 				transactionalId: uniqueName('tx'),
 				retries: 3,
@@ -154,6 +155,8 @@ describe.concurrent.each([0, 2] as const)('EOS (integration) - Kafka 4.0 with tr
 				isolationLevel: 'read_committed',
 			})
 			const received: string[] = []
+			// Bounded below the test timeout, so a missing record fails the assertion and still reaches cleanup.
+			const deadline = setTimeout(() => consumer.stop(), 30_000)
 			await consumer.runEach(
 				testTopic,
 				async message => {
@@ -162,8 +165,15 @@ describe.concurrent.each([0, 2] as const)('EOS (integration) - Kafka 4.0 with tr
 				},
 				{ autoCommit: false }
 			)
+			clearTimeout(deadline)
 
 			expect(received).toEqual(['first', 'second'])
+
+			// The broker offers up to v5; the client stops at v3, the last version for clients. Checked after the
+			// transactions so that a client sending v4 fails above, with the broker's UNSUPPORTED_VERSION.
+			const broker = await client.cluster.getAnyBroker()
+			expect(broker.getApiVersions().get(ApiKey.AddPartitionsToTxn)?.max).toBeGreaterThanOrEqual(4)
+			expect(broker.getApiVersion(ApiKey.AddPartitionsToTxn)).toBe(3)
 		} finally {
 			await client.disconnect()
 		}

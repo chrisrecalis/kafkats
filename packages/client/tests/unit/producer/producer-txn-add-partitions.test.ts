@@ -8,11 +8,6 @@ import { createTransactionalMocks } from './_helpers.js'
 const TOPIC = 'test-topic'
 const value = Buffer.from('v')
 
-/** An AddPartitionsToTxn answer rejecting partition 0 of the topic: the client versions (v0-v3) report errors per partition. */
-function rejected(errorCode: ErrorCode) {
-	return { throttleTimeMs: 0, results: [{ name: TOPIC, resultsByPartition: [{ partitionIndex: 0, errorCode }] }] }
-}
-
 describe('Producer: AddPartitionsToTxn of a transactional send', () => {
 	let mocks: ReturnType<typeof createTransactionalMocks>
 
@@ -28,8 +23,13 @@ describe('Producer: AddPartitionsToTxn of a transactional send', () => {
 		return new Producer(mocks.cluster, { lingerMs: 0, retries: 2, retryBackoffMs: 1, transactionalId: 'tx-1' })
 	}
 
-	it('rejects the send on a partition error, does not add the partition, and produces nothing', async () => {
-		mocks.txnCoordinator.addPartitionsToTxn.mockResolvedValueOnce(rejected(ErrorCode.InvalidTxnState))
+	it('rejects the send on a top-level error, does not add the partition, and produces nothing', async () => {
+		mocks.txnCoordinator.addPartitionsToTxn.mockResolvedValueOnce({
+			throttleTimeMs: 0,
+			errorCode: ErrorCode.InvalidTxnState,
+			// Broker rejected the whole request at the top level; no per-partition results.
+			results: [],
+		})
 		const tx = await makeProducer().beginTransaction()
 
 		await expect(tx.send(TOPIC, { value, partition: 0 })).rejects.toThrow(/AddPartitionsToTxn failed/)
@@ -40,8 +40,12 @@ describe('Producer: AddPartitionsToTxn of a transactional send', () => {
 		await tx.abort()
 	})
 
-	it('invalidates the transaction coordinator on a coordinator error', async () => {
-		mocks.txnCoordinator.addPartitionsToTxn.mockResolvedValueOnce(rejected(ErrorCode.NotCoordinator))
+	it('invalidates the transaction coordinator on a top-level coordinator error', async () => {
+		mocks.txnCoordinator.addPartitionsToTxn.mockResolvedValueOnce({
+			throttleTimeMs: 0,
+			errorCode: ErrorCode.NotCoordinator,
+			results: [],
+		})
 		const tx = await makeProducer().beginTransaction()
 
 		await tx.send(TOPIC, { value, partition: 0 })
@@ -51,7 +55,11 @@ describe('Producer: AddPartitionsToTxn of a transactional send', () => {
 	})
 
 	it('rejects the send with the coordinator error once every attempt was answered with it, producing nothing', async () => {
-		mocks.txnCoordinator.addPartitionsToTxn.mockResolvedValue(rejected(ErrorCode.NotCoordinator))
+		mocks.txnCoordinator.addPartitionsToTxn.mockResolvedValue({
+			throttleTimeMs: 0,
+			errorCode: ErrorCode.NotCoordinator,
+			results: [],
+		})
 		const tx = await makeProducer().beginTransaction()
 
 		const error = await tx.send(TOPIC, { value, partition: 0 }).catch((cause: unknown) => cause)
@@ -117,7 +125,7 @@ describe('Producer: concurrent transactional sends register a partition once', (
 	it('fails a send whose registration fails, without producing anything', async () => {
 		mocks.txnCoordinator.addPartitionsToTxn.mockImplementation(async () => {
 			await new Promise(resolve => setTimeout(resolve, 10))
-			return rejected(ErrorCode.InvalidTxnState)
+			return { throttleTimeMs: 0, errorCode: ErrorCode.InvalidTxnState, results: [] }
 		})
 		const tx = await makeProducer().beginTransaction()
 
