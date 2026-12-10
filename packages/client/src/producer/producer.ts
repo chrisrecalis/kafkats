@@ -2160,15 +2160,6 @@ export class Producer extends EventEmitter<ProducerEvents> {
 				})
 			)
 
-			// A top-level error (v4+) means the broker rejected the whole request; the
-			// per-partition results are empty/meaningless, so check it before they are.
-			if (response.errorCode !== ErrorCode.None) {
-				throw this.coordinatorError(
-					response.errorCode,
-					`AddPartitionsToTxn failed for transaction ${transactionalId}`
-				)
-			}
-
 			for (const topicResult of response.results) {
 				for (const partitionResult of topicResult.resultsByPartition) {
 					if (partitionResult.errorCode !== ErrorCode.None) {

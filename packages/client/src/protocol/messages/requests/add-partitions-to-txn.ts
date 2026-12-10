@@ -4,10 +4,15 @@
  * Used to add partitions to a transaction before sending messages.
  * Must be called before producing to any new partition within a transaction.
  *
- * Supports v0-v4:
+ * Supports v0-v3:
  * - v0-v2: non-flexible encoding
- * - v3+: flexible encoding
- * - v4+: batched transactions support (multiple transactionalIds)
+ * - v3: flexible encoding
+ *
+ * v4+ is for brokers only (batched transactions, VerifyOnly), as the schema says: "Versions 3 and below will be
+ * exclusively used by clients and versions 4 and above will be used by brokers". A Kafka 4.0+ coordinator takes v4+
+ * as a client of transaction version 2 (KIP-890 part 2), which fails at transaction.version 0 (UNSUPPORTED_VERSION)
+ * and needs CLUSTER_ACTION on a cluster with an authorizer. Transaction version 2 clients do not send this request:
+ * Produce v12 and TxnOffsetCommit v5 add the partitions implicitly.
  */
 
 import type { IEncoder } from '@/protocol/primitives/index.js'
@@ -34,7 +39,7 @@ export interface AddPartitionsToTxnRequest {
 /**
  * Supported API versions for AddPartitionsToTxn request
  */
-export const ADD_PARTITIONS_TO_TXN_VERSIONS = { min: 0, max: 4 }
+export const ADD_PARTITIONS_TO_TXN_VERSIONS = { min: 0, max: 3 }
 
 export function encodeAddPartitionsToTxnRequest(
 	encoder: IEncoder,
@@ -47,27 +52,8 @@ export function encodeAddPartitionsToTxnRequest(
 
 	const flexible = isFlexibleVersion(ApiKey.AddPartitionsToTxn, version)
 
-	if (version >= 4) {
-		// v4+ uses batched format with transactions array
-		if (flexible) {
-			encoder.writeCompactArray([request], (txn, enc) => {
-				enc.writeCompactString(txn.transactionalId)
-				enc.writeInt64(txn.producerId)
-				enc.writeInt16(txn.producerEpoch)
-				enc.writeBoolean(false) // verifyOnly = false means add partitions
-				enc.writeCompactArray(txn.topics, (t, tenc) => {
-					tenc.writeCompactString(t.name)
-					tenc.writeCompactArray(t.partitions, (p, penc) => {
-						penc.writeInt32(p)
-					})
-					tenc.writeEmptyTaggedFields()
-				})
-				enc.writeEmptyTaggedFields()
-			})
-			encoder.writeEmptyTaggedFields()
-		}
-	} else if (flexible) {
-		// v3: flexible encoding, non-batched
+	if (flexible) {
+		// v3: flexible encoding
 		encoder.writeCompactString(request.transactionalId)
 		encoder.writeInt64(request.producerId)
 		encoder.writeInt16(request.producerEpoch)
